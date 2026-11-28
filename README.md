@@ -80,6 +80,22 @@ The project targets `esp32dev` with the Arduino framework. PlatformIO installs t
 
 At startup, the serial monitor should show `LoRa init OK`, then BLE initialization and advertising messages. If it prints `LoRa init FAILED`, check the RA-02 power, ground, SPI wiring, reset, and antenna connection.
 
+### Make one merged firmware file
+
+First build the project with `pio run`. For this `esp32dev` configuration, the merged image uses a 4 MB flash, DIO mode, the `huge_app.csv` partition table, and the app image at `0x10000`:
+
+```sh
+~/.platformio/packages/tool-esptool/esptool --chip esp32 merge-bin \
+  --flash-mode dio --flash-size 4MB --target-offset 0x0 --pad-to-size 4MB \
+  -o firmware_merged.bin \
+  0x1000 .pio/build/esp32dev/bootloader.bin \
+  0x8000 .pio/build/esp32dev/partitions.bin \
+  0xe000 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
+  0x10000 .pio/build/esp32dev/firmware.bin
+```
+
+This command uses the esptool v5 bundled with PlatformIO on macOS. It creates `firmware_merged.bin` in the project folder. The 4 MB setting matches the `esp32dev` board definition; check the actual board's flash size if using a different ESP32 board.
+
 ## BLE interface
 
 The device advertises as `HopTalk-GW` and provides one BLE service:
@@ -123,7 +139,7 @@ Accepted packets are 25 to 200 bytes long. The phone app and any other HopTalk n
 
 There is no message ID in the packet format used here. To suppress loops, `PacketManager` compares the complete packet bytes and remembers up to 100 distinct packets for two minutes. A byte-for-byte repeat during that time is ignored. This also means that two legitimate messages with identical bytes sent within two minutes will look like a duplicate.
 
-The configured outgoing queue limit is 300 packets, subject to available RAM. The duplicate cache holds at most 100 packets; when either limit is reached, new packets can be dropped. The queue and cache are in RAM and are cleared when the ESP32 restarts. They are not offline storage.
+The configured outgoing queue limit is 800 packets, subject to available RAM. The duplicate cache holds at most 100 packets; when either limit is reached, new packets can be dropped. The queue and cache are in RAM and are cleared when the ESP32 restarts. They are not offline storage.
 
 The LoRa settings currently in `LoRaRelay.cpp` are 433 MHz, spreading factor 7, 125 kHz bandwidth, coding rate 4/5, and CRC enabled. Before each send the firmware checks RSSI and backs off briefly when the channel looks busy. It still sends after the retry limit, so this is a simple collision-reduction step, not a guarantee that packets will not collide.
 
@@ -131,7 +147,7 @@ The packet format has no hop count or time-to-live field. Duplicate suppression 
 
 ## How many people can use it?
 
-The firmware does not impose a 40-user limit. User IDs are held in a dynamic list, and there is no `MAX_USERS` setting. The original design target was 40 users, but this repository has no measured test that proves a maximum group size. The 100-packet duplicate cache and 300-packet queue are packet limits, not user limits. A group does not need one LoRa module per phone; one member's connected gateway phone can bridge the group's messages through a module.
+The firmware does not impose a 40-user limit. User IDs are held in a dynamic list, and there is no `MAX_USERS` setting. The original design target was 40 users, but this repository has no measured test that proves a maximum group size. The 100-packet duplicate cache and 800-packet queue are packet limits, not user limits. A group does not need one LoRa module per phone; one member's connected gateway phone can bridge the group's messages through a module.
 
 That user count means registered IDs the module can route for. It does not mean 40 phones connect to the module over BLE. The group app connects its traffic through the one phone currently acting as the BLE gateway.
 
